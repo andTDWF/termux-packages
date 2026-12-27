@@ -20,6 +20,11 @@ on:
       packages:
         description: "要重建的包名，空格分隔，可填多个；支持通配：* 全部、git* 前缀匹配一批"
         required: true
+      app_package:
+        description: "目标 Android 应用包名，需与 APK 一致，最多 33 个字符"
+        type: string
+        required: true
+        default: "com.c4droid.rebuild"
       free-space:
         description: "即使没挑大包也清出磁盘空间（一次构建很多包时勾上）"
         type: boolean
@@ -59,6 +64,34 @@ jobs:
       uses: actions/checkout@v7
       with:
         fetch-depth: 1000
+
+    - name: Configure Android app package
+      if: github.event_name == 'workflow_dispatch'
+      env:
+        APP_PACKAGE: ${{ inputs.app_package }}
+      run: |
+        python3 - <<'PY'
+        import os
+        import re
+        from pathlib import Path
+
+        app_package = os.environ["APP_PACKAGE"]
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+", app_package) or len(app_package) > 33:
+            raise SystemExit("Android 应用包名无效：需为点分隔的标识符，且不超过 33 个字符")
+
+        path = Path("scripts/properties.sh")
+        source = path.read_text(encoding="utf-8")
+        updated, count = re.subn(
+            r'^TERMUX_APP__PACKAGE_NAME="[^"\r\n]*"$',
+            f'TERMUX_APP__PACKAGE_NAME="{app_package}"',
+            source,
+            flags=re.MULTILINE,
+        )
+        if count != 1:
+            raise SystemExit("无法唯一定位 TERMUX_APP__PACKAGE_NAME，已停止构建")
+        path.write_text(updated, encoding="utf-8")
+        print(f"Android 应用包名：{app_package}")
+        PY
 
     - name: Gather build summary
       id: build-info
